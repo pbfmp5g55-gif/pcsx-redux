@@ -213,7 +213,7 @@ void packFrameEnd(uint32_t frameIndex, uint64_t prims) {
         offRaw   = gpu.vjDrawingOffsetRaw();
         startRaw = gpu.vjDrawingStartRaw();
         endRaw   = gpu.vjDrawingEndRaw();
-        const auto& d = gpu.m_display;
+        auto& d = gpu.m_display;  // ivec2::x() has no const overload
         if (d.enabled) flags |= 1u;
         if (d.info.interlace) flags |= 2u;
         if (d.info.mode == PCSX::GPU::CtrlDisplayMode::VM_PAL) flags |= 4u;

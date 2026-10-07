@@ -602,6 +602,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             m_drawingEndRaw = 0;
             m_drawingOffsetRaw = 0;
             m_dataRet = 0x400;
+            for (auto& r : m_vjCtrlRaw) r = 0;
+            m_vjCtrlRaw[3] = 1;  // display off after reset
+            m_vjCtrlSeen = 0;
         } break;
         case 1: {
             CtrlClearFifo ctrl;
@@ -615,6 +618,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
         } break;
         case 3: {
             m_vjCtrlRaw[3] = value;
+            m_vjCtrlSeen |= 1u << 3;
             CtrlDisplayEnable ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -626,24 +630,28 @@ void PCSX::GPU::writeStatus(uint32_t value) {
         } break;
         case 5: {
             m_vjCtrlRaw[5] = value;
+            m_vjCtrlSeen |= 1u << 5;
             CtrlDisplayStart ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
         } break;
         case 6: {
             m_vjCtrlRaw[6] = value;
+            m_vjCtrlSeen |= 1u << 6;
             CtrlHorizontalDisplayRange ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
         } break;
         case 7: {
             m_vjCtrlRaw[7] = value;
+            m_vjCtrlSeen |= 1u << 7;
             CtrlVerticalDisplayRange ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
         } break;
         case 8: {
             m_vjCtrlRaw[8] = value;
+            m_vjCtrlSeen |= 1u << 8;
             CtrlDisplayMode ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -838,12 +846,14 @@ void PCSX::GPU::Command::processWrite(Buffer &buf, Logged::Origin origin, uint32
                         g_emulator->m_gpuLogger->addNode(prim, origin, originValue, length);
                         m_gpu->write0(&prim);
                         m_gpu->m_drawingStartRaw = packetInfo & 0xfffff;
+                        ++m_gpu->m_vjAreaWrites;
                     } break;
                     case 4: {  // drawing area bottom right
                         DrawingAreaEnd prim(packetInfo);
                         g_emulator->m_gpuLogger->addNode(prim, origin, originValue, length);
                         m_gpu->write0(&prim);
                         m_gpu->m_drawingEndRaw = packetInfo & 0xfffff;
+                        ++m_gpu->m_vjAreaWrites;
                     } break;
                     case 5: {  // drawing offset
                         DrawingOffset prim(packetInfo);

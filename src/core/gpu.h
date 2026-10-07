@@ -862,6 +862,8 @@ class GPU {
     // Last raw GP1 word per command 0..8, captured before dispatch so it is
     // right whichever GPU backend runs (m_display is only kept by OpenGL_GPU).
     uint32_t m_vjCtrlRaw[9] = {0, 0, 0, 1, 0, 0, 0, 0, 0};  // [3]: display off
+    uint32_t m_vjCtrlSeen = 0;    // bit n: GP1(n) written since the last GP1(00)
+    uint32_t m_vjAreaWrites = 0;  // GP0 E3/E4 count, free-running
 
   private:
     Command m_defaultProcessor = {this};

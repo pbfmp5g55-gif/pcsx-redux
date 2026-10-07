@@ -185,8 +185,12 @@ constexpr uint64_t kLogEvery = 4096;
 //  36 u16 dispX 38 dispY (GP1 05)  40 u16 dispW (nominal, GP1 08)
 //  42 dispH (GP1 07 line count, x2 for 480i)
 //  44 u32 streamGen (new per live::start)
+//  48 u16 E3/E4 writes during the frame (saturating)  50 u16 GP1 seen bits:
+//         1 GP1(05) start, 2 GP1(07) v-range, 4 GP1(08) mode, since GP1(00)
+// Readers must take the size field as the payload length; 48 = first cut.
 constexpr uint32_t kFmdMagic = 0x31444D46u;  // 'FMD1'
-constexpr uint16_t kFmdSize  = 48;
+constexpr uint16_t kFmdSize  = 52;
+uint32_t g_areaWritesAtFrameStart = 0;
 struct FrameOffsets {
     int firstX = 0, firstY = 0, lastX = 0, lastY = 0;
     uint32_t changes = 0;
@@ -207,7 +211,7 @@ void packFrameEnd(uint32_t frameIndex, uint64_t prims) {
     auto sat16 = [](uint64_t v) { return static_cast<uint32_t>(v > 0xffff ? 0xffff : v); };
     const FrameOffsets& f = g_frameOffsets;
     uint32_t flags = f.any ? 16u : 0u;
-    uint32_t offRaw = 0, startRaw = 0, endRaw = 0;
+    uint32_t offRaw = 0, startRaw = 0, endRaw = 0, areaWrites = 0, seen = 0;
     int dispX = 0, dispY = 0, dispW = 0, dispH = 0;
     if (PCSX::g_emulator && PCSX::g_emulator->m_gpu) {
         auto& gpu = *PCSX::g_emulator->m_gpu;
@@ -217,6 +221,11 @@ void packFrameEnd(uint32_t frameIndex, uint64_t prims) {
         // From the raw GP1 words, not gpu.m_display: only OpenGL_GPU keeps
         // that up to date, the software GPU leaves it at its reset values.
         const uint32_t* c = gpu.m_vjCtrlRaw;
+        areaWrites = gpu.m_vjAreaWrites - g_areaWritesAtFrameStart;
+        g_areaWritesAtFrameStart = gpu.m_vjAreaWrites;
+        if (gpu.m_vjCtrlSeen & (1u << 5)) seen |= 1u;
+        if (gpu.m_vjCtrlSeen & (1u << 7)) seen |= 2u;
+        if (gpu.m_vjCtrlSeen & (1u << 8)) seen |= 4u;
         const PCSX::GPU::CtrlDisplayMode mode(c[8]);
         if ((c[3] & 1u) == 0) flags |= 1u;
         if (mode.interlace) flags |= 2u;
@@ -225,7 +234,8 @@ void packFrameEnd(uint32_t frameIndex, uint64_t prims) {
         dispX = static_cast<int>(c[5] & 0x3ff);
         dispY = static_cast<int>((c[5] >> 10) & 0x1ff);
         static constexpr int kWidths[] = {256, 320, 512, 640, 368, 384};
-        dispW = kWidths[static_cast<int>(mode.hres)];
+        const int hres = static_cast<int>(mode.hres);
+        dispW = (hres >= 0 && hres < 6) ? kWidths[hres] : 0;
         const int y0 = static_cast<int>(c[7] & 0x3ff);
         const int y1 = static_cast<int>((c[7] >> 10) & 0x3ff);
         const bool lines480 = mode.vres == PCSX::GPU::CtrlDisplayMode::VR_480 && mode.interlace;
@@ -246,6 +256,8 @@ void packFrameEnd(uint32_t frameIndex, uint64_t prims) {
     p16(static_cast<uint16_t>(dispX)); p16(static_cast<uint16_t>(dispY));
     p16(static_cast<uint16_t>(dispW)); p16(static_cast<uint16_t>(dispH));
     p32(g_streamGen);
+    p16(sat16(areaWrites));
+    p16(seen);
 }
 
 // pcsx-redux.main is built as WINDOWS_GUI; the CRT does not connect FILE*

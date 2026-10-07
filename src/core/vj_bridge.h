@@ -214,6 +214,10 @@ bool intercept(::vj::Primitive& prim,
 // so 15bpp direct-colour primitives never reach here.
 void captureClut(uint16_t clutraw, int paletteEntries,
                  std::vector<uint16_t>& out);
+
+// Record the drawing offset a primitive was submitted with, so FrameEnd can
+// say which offsets the frame used (first, last, how often it changed).
+void noteOffset(int x, int y);
 }  // namespace detail
 
 template <PCSX::GPU::Shading sh, PCSX::GPU::Shape shape, PCSX::GPU::Textured t,
@@ -265,6 +269,7 @@ inline bool onPrimitive(PCSX::GPU::Poly<sh, shape, t, b, m>& p) {
                                 paletteEntries, prim.palette);
         }
     }
+    detail::noteOffset(p.offset.x, p.offset.y);
     prim.vertices.resize(vc);
     for (unsigned i = 0; i < vc; ++i) {
         auto& vv = prim.vertices[i];
@@ -350,6 +355,7 @@ inline bool onPrimitive(PCSX::GPU::Rect<s, t, b, m>& p) {
                                 paletteEntries, prim.palette);
         }
     }
+    detail::noteOffset(p.offset.x, p.offset.y);
     const int x0 = p.x + p.offset.x;
     const int y0 = p.y + p.offset.y;
     const int x1 = x0 + p.w;

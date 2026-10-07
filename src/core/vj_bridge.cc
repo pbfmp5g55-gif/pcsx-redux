@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -169,6 +170,73 @@ uint64_t g_frameCounter = 0;
 uint64_t g_thisFramePrims = 0;
 uint64_t g_lastFramePrims = 0;
 constexpr uint64_t kLogEvery = 4096;
+
+// FrameEnd metadata 'FMD1' (ps1-vj-mix design/FRAME_ORIGIN.md). The first
+// four payload bytes stay the frame index, so readers that only look at
+// those are unaffected. Everything else is diagnostic GPU state: which
+// value is the right frame origin is decided by measurement, not here.
+//   0 u32 frameIndex        4 u32 magic 'FMD1'     8 u16 size (48)
+//  10 u16 flags: 1 display enabled, 2 interlace, 4 PAL, 8 24-bit,
+//               16 at least one primitive noted an offset this frame
+//  12 i16 offFirstX 14 offFirstY 16 offLastX 18 offLastY   (per primitive)
+//  20 u16 offChanges (saturating)  22 u16 prims (saturating)
+//  24 i16 gpuOffX 26 gpuOffY       (GP0 E5 as it stands at VSync)
+//  28 u16 areaX0 30 areaY0 32 areaX1 34 areaY1  (E3/E4, 10-bit fields)
+//  36 u16 dispX 38 dispY 40 u16 dispW 42 dispH  (GP1 05 + computed size)
+//  44 u32 streamGen (new per live::start)
+constexpr uint32_t kFmdMagic = 0x31444D46u;  // 'FMD1'
+constexpr uint16_t kFmdSize  = 48;
+struct FrameOffsets {
+    int firstX = 0, firstY = 0, lastX = 0, lastY = 0;
+    uint32_t changes = 0;
+    bool any = false;
+};
+FrameOffsets g_frameOffsets;
+uint32_t g_streamGen = 0;
+std::vector<uint8_t> g_frameEndBuf;
+
+void packFrameEnd(uint32_t frameIndex, uint64_t prims) {
+    auto& o = g_frameEndBuf;
+    o.clear();
+    auto p16 = [&o](uint32_t v) {
+        o.push_back(static_cast<uint8_t>(v & 0xff));
+        o.push_back(static_cast<uint8_t>((v >> 8) & 0xff));
+    };
+    auto p32 = [&p16](uint32_t v) { p16(v & 0xffff); p16(v >> 16); };
+    auto sat16 = [](uint64_t v) { return static_cast<uint32_t>(v > 0xffff ? 0xffff : v); };
+    const FrameOffsets& f = g_frameOffsets;
+    uint32_t flags = f.any ? 16u : 0u;
+    uint32_t offRaw = 0, startRaw = 0, endRaw = 0;
+    int dispX = 0, dispY = 0, dispW = 0, dispH = 0;
+    if (PCSX::g_emulator && PCSX::g_emulator->m_gpu) {
+        auto& gpu = *PCSX::g_emulator->m_gpu;
+        offRaw   = gpu.vjDrawingOffsetRaw();
+        startRaw = gpu.vjDrawingStartRaw();
+        endRaw   = gpu.vjDrawingEndRaw();
+        const auto& d = gpu.m_display;
+        if (d.enabled) flags |= 1u;
+        if (d.info.interlace) flags |= 2u;
+        if (d.info.mode == PCSX::GPU::CtrlDisplayMode::VM_PAL) flags |= 4u;
+        if (d.info.depth == PCSX::GPU::CtrlDisplayMode::CD_24BITS) flags |= 8u;
+        dispX = d.start.x(); dispY = d.start.y();
+        dispW = d.size.x();  dispH = d.size.y();
+    }
+    const PCSX::GPU::DrawingOffset gpuOff(offRaw);
+    p32(frameIndex);
+    p32(kFmdMagic);
+    p16(kFmdSize);
+    p16(flags);
+    p16(static_cast<uint16_t>(f.firstX)); p16(static_cast<uint16_t>(f.firstY));
+    p16(static_cast<uint16_t>(f.lastX));  p16(static_cast<uint16_t>(f.lastY));
+    p16(sat16(f.changes));
+    p16(sat16(prims));
+    p16(static_cast<uint16_t>(gpuOff.x)); p16(static_cast<uint16_t>(gpuOff.y));
+    p16(startRaw & 0x3ff); p16((startRaw >> 10) & 0x3ff);
+    p16(endRaw & 0x3ff);   p16((endRaw >> 10) & 0x3ff);
+    p16(static_cast<uint16_t>(dispX)); p16(static_cast<uint16_t>(dispY));
+    p16(static_cast<uint16_t>(dispW)); p16(static_cast<uint16_t>(dispH));
+    p32(g_streamGen);
+}
 
 // pcsx-redux.main is built as WINDOWS_GUI; the CRT does not connect FILE*
 // stderr to a usable handle there, so fprintf(stderr,...) silently drops.
@@ -339,6 +407,9 @@ void ensureInit() {
                 g_interceptor->endFrame();
                 g_lastFramePrims = g_thisFramePrims;
                 g_thisFramePrims = 0;
+                packFrameEnd(static_cast<uint32_t>(g_frameCounter + 1),
+                             g_lastFramePrims);
+                g_frameOffsets = FrameOffsets{};
                 g_frameCounter++;
                 // If MIDI is active, overwrite the 8 effect-axis fields from
                 // the latest CC snapshot. filter and auto-mode are untouched.
@@ -377,9 +448,9 @@ void ensureInit() {
                 {
                     std::lock_guard<std::mutex> lk(g_recordMutex);
                     if (g_liveWriter) {
-                        const uint32_t fi = static_cast<uint32_t>(g_frameCounter);
                         g_liveWriter->writeRecord(vjmix::IpcRecordType::FrameEnd,
-                                                  &fi, sizeof(fi));
+                                                  g_frameEndBuf.data(),
+                                                  g_frameEndBuf.size());
                         g_liveWriter->heartbeat();
                     }
                     if (g_recordWriter) {
@@ -476,6 +547,19 @@ unsigned long long lastFramePrimitiveCount() {
 }
 
 namespace detail {
+
+void noteOffset(int x, int y) {
+    FrameOffsets& f = g_frameOffsets;
+    if (!f.any) {
+        f.firstX = f.lastX = x;
+        f.firstY = f.lastY = y;
+        f.any = true;
+    } else if (x != f.lastX || y != f.lastY) {
+        f.lastX = x;
+        f.lastY = y;
+        ++f.changes;
+    }
+}
 
 bool intercept(::vj::Primitive& prim,
                const std::function<void(const ::vj::Primitive&)>& writeBack) {
@@ -725,6 +809,8 @@ bool start(const std::string& name) {
     }
     g_liveWriter = std::move(w);
     g_liveName   = name;
+    g_streamGen  = g_streamGen * 1664525u + 1013904223u +
+                   static_cast<uint32_t>(std::time(nullptr));
 
     // Snapshot the current PS1 VRAM into the live ring as four 1024x128
     // VRAMUpload records. Without this the mixer never sees any texture /

@@ -854,6 +854,12 @@ class GPU {
     };
     Display m_display;
 
+    // Read-only views of the last GP0 E3/E4/E5 values, for the VJ bridge's
+    // per-frame metadata (vj_bridge.cc, FrameEnd 'FMD1').
+    uint32_t vjDrawingStartRaw() const { return m_drawingStartRaw; }
+    uint32_t vjDrawingEndRaw() const { return m_drawingEndRaw; }
+    uint32_t vjDrawingOffsetRaw() const { return m_drawingOffsetRaw; }
+
   private:
     Command m_defaultProcessor = {this};
 

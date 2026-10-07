@@ -182,7 +182,8 @@ constexpr uint64_t kLogEvery = 4096;
 //  20 u16 offChanges (saturating)  22 u16 prims (saturating)
 //  24 i16 gpuOffX 26 gpuOffY       (GP0 E5 as it stands at VSync)
 //  28 u16 areaX0 30 areaY0 32 areaX1 34 areaY1  (E3/E4, 10-bit fields)
-//  36 u16 dispX 38 dispY 40 u16 dispW 42 dispH  (GP1 05 + computed size)
+//  36 u16 dispX 38 dispY (GP1 05)  40 u16 dispW (nominal, GP1 08)
+//  42 dispH (GP1 07 line count, x2 for 480i)
 //  44 u32 streamGen (new per live::start)
 constexpr uint32_t kFmdMagic = 0x31444D46u;  // 'FMD1'
 constexpr uint16_t kFmdSize  = 48;
@@ -213,13 +214,22 @@ void packFrameEnd(uint32_t frameIndex, uint64_t prims) {
         offRaw   = gpu.vjDrawingOffsetRaw();
         startRaw = gpu.vjDrawingStartRaw();
         endRaw   = gpu.vjDrawingEndRaw();
-        auto& d = gpu.m_display;  // ivec2::x() has no const overload
-        if (d.enabled) flags |= 1u;
-        if (d.info.interlace) flags |= 2u;
-        if (d.info.mode == PCSX::GPU::CtrlDisplayMode::VM_PAL) flags |= 4u;
-        if (d.info.depth == PCSX::GPU::CtrlDisplayMode::CD_24BITS) flags |= 8u;
-        dispX = d.start.x(); dispY = d.start.y();
-        dispW = d.size.x();  dispH = d.size.y();
+        // From the raw GP1 words, not gpu.m_display: only OpenGL_GPU keeps
+        // that up to date, the software GPU leaves it at its reset values.
+        const uint32_t* c = gpu.m_vjCtrlRaw;
+        const PCSX::GPU::CtrlDisplayMode mode(c[8]);
+        if ((c[3] & 1u) == 0) flags |= 1u;
+        if (mode.interlace) flags |= 2u;
+        if (mode.mode == PCSX::GPU::CtrlDisplayMode::VM_PAL) flags |= 4u;
+        if (mode.depth == PCSX::GPU::CtrlDisplayMode::CD_24BITS) flags |= 8u;
+        dispX = static_cast<int>(c[5] & 0x3ff);
+        dispY = static_cast<int>((c[5] >> 10) & 0x1ff);
+        static constexpr int kWidths[] = {256, 320, 512, 640, 368, 384};
+        dispW = kWidths[static_cast<int>(mode.hres)];
+        const int y0 = static_cast<int>(c[7] & 0x3ff);
+        const int y1 = static_cast<int>((c[7] >> 10) & 0x3ff);
+        const bool lines480 = mode.vres == PCSX::GPU::CtrlDisplayMode::VR_480 && mode.interlace;
+        dispH = (y1 > y0 ? y1 - y0 : 0) * (lines480 ? 2 : 1);
     }
     const PCSX::GPU::DrawingOffset gpuOff(offRaw);
     p32(frameIndex);

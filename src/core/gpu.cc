@@ -614,6 +614,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             write1(&ctrl);
         } break;
         case 3: {
+            m_vjCtrlRaw[3] = value;
             CtrlDisplayEnable ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
@@ -624,21 +625,25 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             write1(&ctrl);
         } break;
         case 5: {
+            m_vjCtrlRaw[5] = value;
             CtrlDisplayStart ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
         } break;
         case 6: {
+            m_vjCtrlRaw[6] = value;
             CtrlHorizontalDisplayRange ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
         } break;
         case 7: {
+            m_vjCtrlRaw[7] = value;
             CtrlVerticalDisplayRange ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
         } break;
         case 8: {
+            m_vjCtrlRaw[8] = value;
             CtrlDisplayMode ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);

@@ -859,6 +859,9 @@ class GPU {
     uint32_t vjDrawingStartRaw() const { return m_drawingStartRaw; }
     uint32_t vjDrawingEndRaw() const { return m_drawingEndRaw; }
     uint32_t vjDrawingOffsetRaw() const { return m_drawingOffsetRaw; }
+    // Last raw GP1 word per command 0..8, captured before dispatch so it is
+    // right whichever GPU backend runs (m_display is only kept by OpenGL_GPU).
+    uint32_t m_vjCtrlRaw[9] = {0, 0, 0, 1, 0, 0, 0, 0, 0};  // [3]: display off
 
   private:
     Command m_defaultProcessor = {this};

@@ -231,7 +231,19 @@ class Emulator {
     // Make the timing events trigger faster as we are currently assuming everything
     // takes one cycle, which is not the case on real hardware.
     // FIXME: Count the proper cycle and get rid of this
-    uint32_t m_psxClockSpeed = 33868800 /* 33.8688 MHz */;
+    static constexpr uint32_t c_psxNativeClockSpeed = 33868800 /* 33.8688 MHz */;
+    static constexpr int c_maxCpuSpeed = 8;
+    uint32_t m_psxClockSpeed = c_psxNativeClockSpeed;
+
+    // Gives the emulated CPU 'multiplier' times its native cycle budget per scanline.
+    // The video refresh rate and the audio pitch stay the same. Has to be called before
+    // reset(), since the root counters derive their targets from the clock there.
+    // Not saved in the settings, so a later run without the flag is back to native speed.
+    void setCpuSpeed(int multiplier) {
+        if (multiplier < 1) multiplier = 1;
+        if (multiplier > c_maxCpuSpeed) multiplier = c_maxCpuSpeed;
+        m_psxClockSpeed = c_psxNativeClockSpeed * multiplier;
+    }
     enum { BIAS = 2 };
 
     template <unsigned alignment = 1>

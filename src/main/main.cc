@@ -278,6 +278,10 @@ int pcsxMain(int argc, char **argv) {
             emuSettings.get<PCSX::Emulator::Setting8MB>() = false;
         }
 
+        // -cpuspeed <1..8>: emulated CPU overclock, for homebrew that wants more than a real console.
+        auto cpuSpeed = args.get<int>("cpuspeed");
+        if (cpuSpeed.has_value()) emulator->setCpuSpeed(cpuSpeed.value());
+
         if (args.get<bool>("fastboot")) {
             emuSettings.get<PCSX::Emulator::SettingFastBoot>() = true;
         }

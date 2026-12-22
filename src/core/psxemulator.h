@@ -232,7 +232,8 @@ class Emulator {
     // takes one cycle, which is not the case on real hardware.
     // FIXME: Count the proper cycle and get rid of this
     static constexpr uint32_t c_psxNativeClockSpeed = 33868800 /* 33.8688 MHz */;
-    static constexpr int c_maxCpuSpeed = 8;
+    // Above 30, the cycles per scanline no longer fit the 16-bit root counter target.
+    static constexpr int c_maxCpuSpeed = 30;
     uint32_t m_psxClockSpeed = c_psxNativeClockSpeed;
 
     // Gives the emulated CPU 'multiplier' times its native cycle budget per scanline.

@@ -53,7 +53,7 @@ class HW {
             if (usingMsan && PCSX::Memory::inMsanRange(madr)) {
                 madr &= 0xfffffffc;
             } else {
-                madr &= 0x7ffffc;
+                madr &= g_emulator->getDMAMask();
             }
             uint32_t bcr = mem->template getBCR<n>();
             uint32_t mode = (chcr & 0x00000600) >> 9;
@@ -93,7 +93,7 @@ class HW {
                                 break;
                         }
                     } else {
-                        madr &= 0x7ffffc;
+                        madr &= g_emulator->getDMAMask();
                     }
 
                     if (DMACommandCounter++ > 2000000) break;

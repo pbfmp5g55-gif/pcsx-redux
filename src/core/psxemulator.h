@@ -252,14 +252,30 @@ class Emulator {
     // Like the CPU speed, it isn't saved in the settings.
     bool m_vram2MB = false;
 
+    // Main RAM beyond the 8MB of the development units, for homebrew: 16MB or 32MB, contiguous
+    // from address 0, or 0 to follow the 8MB setting. It has to be set before init, and like the
+    // CPU speed, it isn't saved in the settings.
+    // The GPU's linked list DMA stops at any pointer with bit 23 set, so ordering tables and
+    // primitives have to stay in the first 8MB.
+    uint32_t m_bigRamSize = 0;
+    bool setBigRamSize(int megabytes) {
+        if ((megabytes != 16) && (megabytes != 32)) return false;
+        m_bigRamSize = megabytes * 1024 * 1024;
+        return true;
+    }
+
+    uint32_t getRamSize() {
+        if (m_bigRamSize) return m_bigRamSize;
+        return settings.get<PCSX::Emulator::Setting8MB>() ? 0x800000 : 0x200000;
+    }
+
+    // Wraps the address of a DMA. The mirrors of a 2MB console are within the first 8MB.
+    uint32_t getDMAMask() { return (m_bigRamSize ? m_bigRamSize : 0x800000) - 4; }
+
     template <unsigned alignment = 1>
         requires((alignment == 1) || (alignment == 4))
-    constexpr uint32_t getRamMask() {
-        if constexpr (alignment == 1) {
-            return settings.get<PCSX::Emulator::Setting8MB>() ? 0x7fffff : 0x1fffff;
-        } else if constexpr (alignment == 4) {
-            return settings.get<PCSX::Emulator::Setting8MB>() ? 0x7ffffc : 0x1ffffc;
-        }
+    uint32_t getRamMask() {
+        return getRamSize() - alignment;
     }
 
     int init();

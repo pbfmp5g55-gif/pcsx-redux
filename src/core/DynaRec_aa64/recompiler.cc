@@ -24,8 +24,7 @@
 bool DynaRecCPU::Init() {
     // Initialize recompiler memory
     // Check for 8MB RAM expansion
-    const bool ramExpansion = PCSX::g_emulator->settings.get<PCSX::Emulator::Setting8MB>();
-    m_ramSize = ramExpansion ? 0x800000 : 0x200000;
+    m_ramSize = PCSX::g_emulator->getRamSize();
     const auto biosSize = 0x80000;
 
     // The amount of 64KB RAM pages. 0x80 with the ram expansion, 0x20 otherwise

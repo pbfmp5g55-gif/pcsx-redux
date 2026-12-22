@@ -106,24 +106,17 @@ class RamExecutor : public PCSX::WebExecutor {
         return urldata.path == "/api/v1/cpu/ram/raw";
     }
     virtual bool execute(PCSX::WebClient* client, PCSX::RequestData& request) final {
-        const auto& ram8M = PCSX::g_emulator->settings.get<PCSX::Emulator::Setting8MB>().value;
+        const uint32_t ramSize = PCSX::g_emulator->getRamSize();
         if (request.method == PCSX::RequestData::Method::HTTP_HTTP_GET) {
-            if (ram8M) {
-                client->write(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 8388608\r\n\r\n");
-            } else {
-                client->write(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 2097152\r\n\r\n");
-            }
-            uint32_t size = 1024 * 1024 * (ram8M ? 8 : 2);
-            uint8_t* data = (uint8_t*)malloc(size);
-            memcpy(data, PCSX::g_emulator->m_mem->m_wram, size);
+            client->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " +
+                          std::to_string(ramSize) + "\r\n\r\n");
+            uint8_t* data = (uint8_t*)malloc(ramSize);
+            memcpy(data, PCSX::g_emulator->m_mem->m_wram, ramSize);
             PCSX::Slice slice;
-            slice.acquire(data, size);
+            slice.acquire(data, ramSize);
             client->write(std::move(slice));
             return true;
         } else if (request.method == PCSX::RequestData::Method::HTTP_POST) {
-            const auto ramSize = (ram8M ? 8 : 2) * 1024 * 1024;
             auto vars = parseQuery(request.urlData.query);
             auto ioffset = vars.find("offset");
             auto isize = vars.find("size");

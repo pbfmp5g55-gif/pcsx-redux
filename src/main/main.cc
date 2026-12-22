@@ -285,6 +285,12 @@ int pcsxMain(int argc, char **argv) {
         // -2mbvram: fit a second VRAM bank, which homebrew opens with GP1(09h)=1. Soft GPU only.
         emulator->m_vram2MB = args.get<bool>("2mbvram").value_or(false);
 
+        // -ramsize <16|32>: megabytes of main RAM, for homebrew that wants more than -8mb.
+        auto ramSize = args.get<int>("ramsize");
+        if (ramSize.has_value() && !emulator->setBigRamSize(ramSize.value())) {
+            fmt::print(stderr, "-ramsize only takes 16 or 32, ignoring it.\n");
+        }
+
         if (args.get<bool>("fastboot")) {
             emuSettings.get<PCSX::Emulator::SettingFastBoot>() = true;
         }

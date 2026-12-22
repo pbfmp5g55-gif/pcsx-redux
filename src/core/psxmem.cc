@@ -102,7 +102,8 @@ int PCSX::Memory::init() {
     m_writeLUT = (uint8_t **)calloc(0x10000, sizeof(void *));
 
     // Init all memory as named mappings
-    bool success = m_wramShared.init("wram", 0x00800000, true);
+    m_wramSize = std::max(0x00800000u, g_emulator->getRamSize());
+    bool success = m_wramShared.init("wram", m_wramSize, true);
     if (!success) g_system->message(_("SharedMem failed to share memory for wram, falling back to memory alloc\n"));
     m_wram = m_wramShared.getPtr();
 
@@ -171,7 +172,7 @@ bool PCSX::Memory::loadEXP1FromFile(std::filesystem::path rom_path) {
 void PCSX::Memory::reset() {
     const uint32_t bios_size = 0x00080000;
     const uint32_t exp1_size = 0x00040000;
-    memset(m_wram, 0, 0x00800000);
+    memset(m_wram, 0, m_wramSize);
     memset(m_exp1, 0xff, exp1_size);
     memset(m_bios, 0, bios_size);
     m_psyqoHeapMetadata = 0;
@@ -713,17 +714,22 @@ const void *PCSX::Memory::pointerWrite(uint32_t address, int size) {
 void PCSX::Memory::setLuts() {
     int max = (m_hard[0x1061] & 0x1) ? 0x80 : 0x20;
     if (!g_emulator->settings.get<Emulator::Setting8MB>()) max = 0x20;
-    for (int i = 0; i < 0x80; i++) m_readLUT[i + 0x0000] = (uint8_t *)&m_wram[(i & (max - 1)) << 16];
-    memcpy(m_readLUT + 0x8000, m_readLUT, 0x80 * sizeof(void *));
-    memcpy(m_readLUT + 0xa000, m_readLUT, 0x80 * sizeof(void *));
+    // 64KB pages: 8MB worth of them, made of mirrors if there is less RAM than that.
+    int pages = 0x80;
+    // A bigger RAM is always there in full, whatever the RAM_SIZE register says.
+    if (g_emulator->m_bigRamSize) pages = max = m_wramSize >> 16;
+    const size_t lutSize = pages * sizeof(void *);
+    for (int i = 0; i < pages; i++) m_readLUT[i + 0x0000] = (uint8_t *)&m_wram[(i & (max - 1)) << 16];
+    memcpy(m_readLUT + 0x8000, m_readLUT, lutSize);
+    memcpy(m_readLUT + 0xa000, m_readLUT, lutSize);
     if (isiCacheEnabled()) {
-        memcpy(m_writeLUT + 0x0000, m_readLUT, 0x80 * sizeof(void *));
-        memcpy(m_writeLUT + 0x8000, m_readLUT, 0x80 * sizeof(void *));
-        memcpy(m_writeLUT + 0xa000, m_readLUT, 0x80 * sizeof(void *));
+        memcpy(m_writeLUT + 0x0000, m_readLUT, lutSize);
+        memcpy(m_writeLUT + 0x8000, m_readLUT, lutSize);
+        memcpy(m_writeLUT + 0xa000, m_readLUT, lutSize);
     } else {
-        memset(m_writeLUT + 0x0000, 0, 0x80 * sizeof(void *));
-        memset(m_writeLUT + 0x8000, 0, 0x80 * sizeof(void *));
-        memset(m_writeLUT + 0xa000, 0, 0x80 * sizeof(void *));
+        memset(m_writeLUT + 0x0000, 0, lutSize);
+        memset(m_writeLUT + 0x8000, 0, lutSize);
+        memset(m_writeLUT + 0xa000, 0, lutSize);
     }
     g_system->m_eventBus->signal(PCSX::Events::Memory::SetLuts{});
 }

@@ -198,7 +198,8 @@ class Memory {
     template <unsigned n>
     void setMADR(uint32_t value) {
         if (!msanInitialized() || !inMsanRange(value)) {
-            value &= 0xffffff;
+            // 24 bits, or as many as it takes to reach all of a bigger RAM.
+            value &= 0xffffff | (m_wramSize - 1);
         }
         writeHardwareRegister<DMA_BASE + DMA_MADR + n * 0x10>(value);
     }
@@ -314,7 +315,8 @@ class Memory {
 
     // hopefully this should become private eventually, with only certain classes having direct access.
   public:
-    uint8_t *m_wram = nullptr;  // Kernel & User Memory (8 Meg)
+    uint8_t *m_wram = nullptr;  // Kernel & User Memory (8 Meg, or more with -ramsize)
+    uint32_t m_wramSize = 0x00800000;
     uint8_t *m_exp1 = nullptr;  // Expansion Region 1 (ROM/RAM) / Parallel Port (512K)
     uint8_t *m_bios = nullptr;  // BIOS ROM (512K)
     uint8_t *m_hard = nullptr;  // Scratch Pad (1K) & Hardware Registers (8K)

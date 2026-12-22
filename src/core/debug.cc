@@ -51,7 +51,7 @@ PCSX::Debug::Debug() : m_listener(g_system->m_eventBus) {
 
 uint32_t PCSX::Debug::normalizeAddress(uint32_t address) {
     PSXAddress addr(address);
-    const bool ramExpansion = PCSX::g_emulator->settings.get<PCSX::Emulator::Setting8MB>();
+    const bool ramExpansion = PCSX::g_emulator->getRamSize() > 0x200000;
     if (!ramExpansion && (addr.type == PSXAddress::Type::RAM)) {
         addr.physical &= ~0x00600000;
     }
@@ -61,7 +61,7 @@ uint32_t PCSX::Debug::normalizeAddress(uint32_t address) {
 bool PCSX::Debug::isInKernel(uint32_t address, bool biosIsKernel) {
     PSXAddress addr(address);
     if (addr.type == PSXAddress::Type::MSAN) return false;
-    const bool ramExpansion = PCSX::g_emulator->settings.get<PCSX::Emulator::Setting8MB>();
+    const bool ramExpansion = PCSX::g_emulator->getRamSize() > 0x200000;
     if (addr.type == PSXAddress::Type::ROM) return biosIsKernel;
     if (addr.type != PSXAddress::Type::RAM) return false;
     if (!ramExpansion) addr.physical &= ~0x00600000;

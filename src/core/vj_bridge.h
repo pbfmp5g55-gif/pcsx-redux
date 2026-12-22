@@ -251,7 +251,9 @@ inline bool onPrimitive(PCSX::GPU::Poly<sh, shape, t, b, m>& p) {
     // the palette for 4bpp/8bpp CLUT sprites.
     //   bits 0..15   = clutraw (16 bits)  -- clutX/16 in bits 0..5,
     //                                        clutY    in bits 6..14
-    //   bits 16..23  = reserved
+    //   bit  16      = the second VRAM bank is open: clutY then goes up to
+    //                  bit 15, and tpage bit 11 is TPageY*512
+    //   bits 17..23  = reserved
     //   bits 24..39  = tpage.raw low 16 bits
     //                                     -- TPageX/64 in bits 0..3,
     //                                        TPageY*256 in bit 4,
@@ -259,6 +261,7 @@ inline bool onPrimitive(PCSX::GPU::Poly<sh, shape, t, b, m>& p) {
     //                                        TP (bpp) 7..8
     if constexpr (textured) {
         prim.hostTag = (static_cast<uint64_t>(p.clutraw) & 0xFFFFu) |
+                       (p.clutRows > PCSX::GPU::c_vramBankHeight ? (uint64_t(1) << 16) : 0) |
                        ((static_cast<uint64_t>(p.tpage.raw) & 0xFFFFu) << 24);
         // TP (bpp) lives in tpage.raw bits 7..8: 0=4bpp / 1=8bpp / 2=15bpp.
         // Only 4bpp and 8bpp use a CLUT; 15bpp samples VRAM directly.
@@ -347,6 +350,7 @@ inline bool onPrimitive(PCSX::GPU::Rect<s, t, b, m>& p) {
     }
     if constexpr (textured) {
         prim.hostTag = (static_cast<uint64_t>(p.clutraw) & 0xFFFFu) |
+                       (p.clutRows > PCSX::GPU::c_vramBankHeight ? (uint64_t(1) << 16) : 0) |
                        ((static_cast<uint64_t>(p.tpage.raw) & 0xFFFFu) << 24);
         const unsigned tp = (static_cast<unsigned>(p.tpage.raw) >> 7) & 0x3u;
         const int paletteEntries = (tp == 0u) ? 16 : (tp == 1u) ? 256 : 0;

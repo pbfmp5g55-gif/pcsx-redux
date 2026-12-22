@@ -853,7 +853,7 @@ bool start(const std::string& name) {
         if (vram) {
             g_liveWriter->setFrameBuffering(false);
             constexpr int kStripeH = 128;
-            for (int y = 0; y < 512; y += kStripeH) {
+            for (int y = 0; y < PCSX::g_emulator->m_gpu->vramHeight(); y += kStripeH) {
                 packUploadForLive(0, y, 1024, kStripeH,
                                   vram + static_cast<size_t>(y) * 1024,
                                   g_livePackBuf);
@@ -862,8 +862,8 @@ bool start(const std::string& name) {
                                           g_livePackBuf.size());
             }
             g_liveWriter->setFrameBuffering(true);
-            vjLog("[VJ] live: VRAM snapshot sent (4 stripes of 1024x%d)\n",
-                  kStripeH);
+            vjLog("[VJ] live: VRAM snapshot sent (%d stripes of 1024x%d)\n",
+                  PCSX::g_emulator->m_gpu->vramHeight() / kStripeH, kStripeH);
         }
     }
 

@@ -78,6 +78,7 @@ void GPU::Poly<shading, shape, textured, blend, modulation>::processWrite(Buffer
                     value >>= 16;
                     if (m_count == 0) {
                         clutraw = value;
+                        clutRows = m_gpu->vramHeight();
                     } else if (m_count == 1) {
                         value &= 0b0000100111111111;
                         tpage = TPage(value);
@@ -191,6 +192,7 @@ void GPU::Rect<size, textured, blend, modulation>::processWrite(Buffer & buf, Lo
                     v = (value >> 8) & 0xff;
                     value >>= 16;
                     clutraw = value;
+                    clutRows = m_gpu->vramHeight();
                 }
             }
             if constexpr (size == Size::S1) {
@@ -656,6 +658,10 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
             write1(&ctrl);
         } break;
+        case 9:
+            m_vram2MBGate = (value & 1) != 0;
+            gotUnknown = !(g_emulator->m_vram2MB && supports2MBVRAM());
+            break;
         case 16: {
             CtrlQuery ctrl(value);
             g_emulator->m_gpuLogger->addNode(ctrl, Logged::Origin::CTRLWRITE, value, 1);
@@ -943,8 +949,8 @@ void PCSX::GPU::BlitVramVram::processWrite(Buffer &buf, Logged::Origin origin, u
             raw.dY = dY;
             raw.w = w;
             raw.h = h;
-            clipped = GPU::clip(sX, sY, w, h);
-            clipped |= GPU::clip(dX, dY, w, h);
+            clipped = GPU::clip(sX, sY, w, h, m_gpu->vramHeight());
+            clipped |= GPU::clip(dX, dY, w, h, m_gpu->vramHeight());
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
             g_emulator->m_gpuLogger->addNode(*this, origin, origvalue, length);
@@ -1001,7 +1007,7 @@ void PCSX::GPU::BlitRamVram::processWrite(Buffer &buf, Logged::Origin origin, ui
         raw.y = y;
         raw.w = w;
         raw.h = h;
-        clipped = GPU::clip(x, y, w, h);
+        clipped = GPU::clip(x, y, w, h, m_gpu->vramHeight());
         m_state = READ_COMMAND;
         m_gpu->m_defaultProcessor.setActive();
         g_emulator->m_gpuLogger->addNode(*this, origin, origvalue, length);
@@ -1035,7 +1041,7 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
             raw.y = y;
             raw.w = w;
             raw.h = h;
-            clipped = GPU::clip(x, y, w, h);
+            clipped = GPU::clip(x, y, w, h, m_gpu->vramHeight());
             m_state = READ_COMMAND;
             m_gpu->m_defaultProcessor.setActive();
             g_emulator->m_gpuLogger->addNode(*this, origin, origvalue, length);
@@ -1049,6 +1055,8 @@ void PCSX::GPU::BlitVramRam::processWrite(Buffer &buf, Logged::Origin origin, ui
     }
 }
 
+bool PCSX::GPU::isUpperVRAMOpen() { return m_vram2MBGate && g_emulator->m_vram2MB && supports2MBVRAM(); }
+
 PCSX::GPU::TPage::TPage(uint32_t value) {
     raw = value;
     tx = value & 0x0f;
@@ -1058,7 +1066,13 @@ PCSX::GPU::TPage::TPage(uint32_t value) {
     texDepth = magic_enum::enum_cast<TexDepth>(depth == 3 ? 2 : depth).value();
     dither = (value >> 9) & 1;
     drawToDisplay = (value >> 10) & 1;
-    texDisable = (value >> 11) & 1;
+    if (g_emulator->m_gpu && g_emulator->m_gpu->isUpperVRAMOpen()) {
+        // With the second bank opened, bit 11 is the upper bit of the texture page row.
+        ty |= ((value >> 11) & 1) << 1;
+        texDisable = false;
+    } else {
+        texDisable = (value >> 11) & 1;
+    }
     xflip = (value >> 12) & 1;
     yflip = (value >> 13) & 1;
 }

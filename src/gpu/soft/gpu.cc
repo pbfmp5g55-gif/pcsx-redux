@@ -44,7 +44,7 @@ int32_t PCSX::SoftGPU::impl::initBackend(UI *ui) {
     initDisplay();
 
     // always alloc one extra MB for soft drawing funcs security
-    m_allocatedVRAM = new uint8_t[(GPU_HEIGHT * 2) * 1024 + (1024 * 1024)]();
+    m_allocatedVRAM = new uint8_t[c_allocatedVRAMSize]();
     if (!m_allocatedVRAM) return -1;
 
     //!!! ATTENTION !!!
@@ -570,13 +570,13 @@ void PCSX::SoftGPU::impl::write0(BlitVramVram *prim) {
     if (imageSX <= 0) return;
     if (imageSY <= 0) return;
 
-    if ((imageY0 + imageSY) > GPU_HEIGHT || (imageX0 + imageSX) > 1024 || (imageY1 + imageSY) > GPU_HEIGHT ||
+    if ((imageY0 + imageSY) > vramHeight() || (imageX0 + imageSX) > 1024 || (imageY1 + imageSY) > vramHeight() ||
         (imageX1 + imageSX) > 1024) {
         int i, j;
         for (j = 0; j < imageSY; j++) {
             for (i = 0; i < imageSX; i++) {
-                m_vram16[(1024 * ((imageY1 + j) & GPU_HEIGHT_MASK)) + ((imageX1 + i) & 0x3ff)] =
-                    m_vram16[(1024 * ((imageY0 + j) & GPU_HEIGHT_MASK)) + ((imageX0 + i) & 0x3ff)];
+                m_vram16[(1024 * ((imageY1 + j) & (vramHeight() - 1))) + ((imageX1 + i) & 0x3ff)] =
+                    m_vram16[(1024 * ((imageY0 + j) & (vramHeight() - 1))) + ((imageX0 + i) & 0x3ff)];
             }
         }
 

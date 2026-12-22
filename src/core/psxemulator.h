@@ -247,6 +247,11 @@ class Emulator {
     }
     enum { BIAS = 2 };
 
+    // Fits a second 1MB VRAM bank (rows 512-1023), for homebrew textures and palettes.
+    // The program also has to open it with GP1(09h)=1, so other software is unaffected.
+    // Like the CPU speed, it isn't saved in the settings.
+    bool m_vram2MB = false;
+
     template <unsigned alignment = 1>
         requires((alignment == 1) || (alignment == 4))
     constexpr uint32_t getRamMask() {

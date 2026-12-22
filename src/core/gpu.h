@@ -104,6 +104,7 @@ class GPU {
 
     virtual void setDither(int setting) = 0;
     void reset() {
+        m_vram2MBGate = false;
         resetBackend();
         m_dataRet = 0;
         m_readFifo->reset();
@@ -111,6 +112,14 @@ class GPU {
         m_defaultProcessor.setActive();
     }
     virtual void clearVRAM() = 0;
+
+    // Second VRAM bank (rows 512-1023), usable as a source of textures and palettes, and by
+    // the VRAM copy commands. The display and drawing areas remain within the first 512 rows.
+    // Needs -2mbvram, a backend which supports it, and the program opening it with GP1(09h)=1.
+    static constexpr int c_vramBankHeight = 512;
+    virtual bool supports2MBVRAM() { return false; }
+    bool isUpperVRAMOpen();
+    int vramHeight() { return isUpperVRAMOpen() ? 2 * c_vramBankHeight : c_vramBankHeight; }
     virtual GLuint getVRAMTexture() = 0;
     virtual void setLinearFiltering() = 0;
     virtual void setCachedDithering(bool value) = 0;
@@ -189,6 +198,7 @@ class GPU {
     };
 
   private:
+    bool m_vram2MBGate = false;
     uint32_t m_statusControl[256];
 
     class Buffer {
@@ -245,11 +255,11 @@ class GPU {
 
   public:
     template <typename T, T wMax = 1024, T hMax = 512>
-    static bool clip(T &x, T &y, T &w, T &h) {
+    static bool clip(T &x, T &y, T &w, T &h, std::type_identity_t<T> hLimit = hMax) {
         bool clipped = false;
-        if (x >= wMax || y >= hMax) {
+        if (x >= wMax || y >= hLimit) {
             x = wMax;
-            y = hMax;
+            y = hLimit;
             if ((w != 0) || (h != 0)) {
                 w = h = 0;
                 return true;
@@ -274,9 +284,9 @@ class GPU {
             clipped = true;
             w = wMax - x;
         }
-        if (y + h > hMax) {
+        if (y + h > hLimit) {
             clipped = true;
-            h = hMax - y;
+            h = hLimit - y;
         }
         return clipped;
     }
@@ -568,6 +578,8 @@ class GPU {
         struct EmptyClutRAW {};
         POLYFILL_NO_UNIQUE_ADDRESS
         typename std::conditional<textured == Textured::Yes, uint16_t, EmptyClutRAW>::type clutraw;
+        // Number of rows the CLUT can be in; latched when the primitive is decoded.
+        unsigned clutRows = c_vramBankHeight;
         DrawingOffset offset;
         TextureUnitType clutX() {
             if constexpr (textured == Textured::Yes) {
@@ -578,7 +590,7 @@ class GPU {
         }
         TextureUnitType clutY() {
             if constexpr (textured == Textured::Yes) {
-                return (clutraw >> 6) & 0x1ff;
+                return (clutraw >> 6) & (clutRows - 1);
             } else {
                 return {};
             }
@@ -678,6 +690,8 @@ class GPU {
         struct EmptyClutRAW {};
         POLYFILL_NO_UNIQUE_ADDRESS
         typename std::conditional<textured == Textured::Yes, uint16_t, EmptyClutRAW>::type clutraw;
+        // Number of rows the CLUT can be in; latched when the primitive is decoded.
+        unsigned clutRows = c_vramBankHeight;
         DrawingOffset offset;
         TextureUnitType clutX() {
             if constexpr (textured == Textured::Yes) {
@@ -688,7 +702,7 @@ class GPU {
         }
         TextureUnitType clutY() {
             if constexpr (textured == Textured::Yes) {
-                return (clutraw >> 6) & 0x1ff;
+                return (clutraw >> 6) & (clutRows - 1);
             } else {
                 return {};
             }

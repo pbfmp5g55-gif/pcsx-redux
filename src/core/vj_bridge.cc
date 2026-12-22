@@ -628,10 +628,11 @@ void captureClut(uint16_t clutraw, int paletteEntries,
     const uint16_t* vram = static_cast<const uint16_t*>(slice.data<void>());
     if (!vram) return;
 
-    // clutraw layout: bits 0..5 = clutX/16, bits 6..14 = clutY (rows).
+    // clutraw layout: bits 0..5 = clutX/16, bits 6..14 = clutY (rows),
+    // and bit 15 extends clutY when the second VRAM bank is opened.
     const int clutX = static_cast<int>((clutraw & 0x3Fu) * 16u);
-    const int clutY = static_cast<int>((clutraw >> 6) & 0x1FFu);
-    if (clutX < 0 || clutY < 0 || clutY >= 512) return;
+    const int clutY = static_cast<int>(clutraw >> 6) & (PCSX::g_emulator->m_gpu->vramHeight() - 1);
+    if (clutX < 0 || clutY < 0) return;
     if (clutX + paletteEntries > 1024) return;  // off-edge CLUT, skip
 
     out.resize(static_cast<size_t>(paletteEntries));

@@ -282,6 +282,9 @@ int pcsxMain(int argc, char **argv) {
         auto cpuSpeed = args.get<int>("cpuspeed");
         if (cpuSpeed.has_value()) emulator->setCpuSpeed(cpuSpeed.value());
 
+        // -2mbvram: fit a second VRAM bank, which homebrew opens with GP1(09h)=1. Soft GPU only.
+        emulator->m_vram2MB = args.get<bool>("2mbvram").value_or(false);
+
         if (args.get<bool>("fastboot")) {
             emuSettings.get<PCSX::Emulator::SettingFastBoot>() = true;
         }

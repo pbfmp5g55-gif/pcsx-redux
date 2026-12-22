@@ -38,6 +38,9 @@ class impl final : public GPU, public SoftRenderer {
 
     void setDither(int setting) override { m_useDither = setting; }
     void clearVRAM() override;
+    bool supports2MBVRAM() override { return true; }
+    // Both banks, plus a 512kB guard before them, and one after.
+    static constexpr size_t c_allocatedVRAMSize = 2 * 1024 * 1024 + 2 * 512 * 1024;
     void resetBackend() override {
         clearVRAM();
         m_display.reset();
@@ -65,9 +68,9 @@ class impl final : public GPU, public SoftRenderer {
     Slice getVRAM(Ownership ownership) override {
         Slice ret;
         if (ownership == Ownership::BORROW) {
-            ret.borrow(m_vram16, 1024 * 512 * 2);
+            ret.borrow(m_vram16, 1024 * vramHeight() * 2);
         } else {
-            ret.copy(m_vram16, 1024 * 512 * 2);
+            ret.copy(m_vram16, 1024 * vramHeight() * 2);
         }
         return ret;
     }

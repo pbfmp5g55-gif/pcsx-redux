@@ -114,6 +114,9 @@ void PCSX::UI::shellReached() {
             throw std::runtime_error("Failed to open file.");
         }
         success = BinaryLoader::load(in, g_emulator->m_mem->getMemoryAsFile(), info, g_emulator->m_cpu->m_symbols);
+        // The loader writes straight to memory, so the CPU doesn't know that the code it already
+        // compiled, such as the start of the shell at 0x80030000, isn't there anymore.
+        g_emulator->m_cpu->invalidateCache();
         if (!info.pc.has_value()) {
             throw std::runtime_error("Binary loaded without any PC to jump to.");
         }

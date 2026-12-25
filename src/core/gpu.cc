@@ -36,6 +36,16 @@
 #define GPUSTATUS_IDLE 0x04000000  // CMD ready
 #define GPUSTATUS_MODE 0x02000000  // Data request mode
 
+template <typename Primitive>
+bool PCSX::GPU::keepPrimitive(Primitive &prim, Logged::Origin origin, uint32_t originValue) {
+    if (origin == Logged::Origin::CHAIN_DMA && !m_objectFx.keep(originValue)) {
+        // A textured polygon also sets the texture page, which later primitives may rely on.
+        if constexpr (requires { prim.tpage.raw; prim.colors[0]; }) write0(&m_lastTPage);
+        return false;
+    }
+    return vj::onPrimitive(prim);
+}
+
 namespace PCSX {
 
 // clang-format off
@@ -97,7 +107,7 @@ void GPU::Poly<shading, shape, textured, blend, modulation>::processWrite(Buffer
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     g_emulator->m_gpuLogger->addNode(*this, origin, origvalue, length);
-    if (PCSX::vj::onPrimitive(*this)) m_gpu->write0(this);
+    if (m_gpu->keepPrimitive(*this, origin, origvalue)) m_gpu->write0(this);
 }
 
 template <GPU::Shading shading, GPU::LineType lineType, GPU::Blend blend>
@@ -155,7 +165,7 @@ void GPU::Line<shading, lineType, blend>::processWrite(Buffer & buf, Logged::Ori
     m_gpu->m_defaultProcessor.setActive();
     if ((colors.size() >= 2) && ((colors.size() == x.size()))) {
         g_emulator->m_gpuLogger->addNode(*this, origin, origvalue, length);
-        if (PCSX::vj::onPrimitive(*this)) m_gpu->write0(this);
+        if (m_gpu->keepPrimitive(*this, origin, origvalue)) m_gpu->write0(this);
     } else {
         g_system->log(LogClass::GPU, "Got an invalid line command...\n");
     }
@@ -224,7 +234,7 @@ void GPU::Rect<size, textured, blend, modulation>::processWrite(Buffer & buf, Lo
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     g_emulator->m_gpuLogger->addNode(*this, origin, origvalue, length);
-    if (PCSX::vj::onPrimitive(*this)) m_gpu->write0(this);
+    if (m_gpu->keepPrimitive(*this, origin, origvalue)) m_gpu->write0(this);
 }
 // clang-format on
 
@@ -607,6 +617,7 @@ void PCSX::GPU::writeStatus(uint32_t value) {
             for (auto& r : m_vjCtrlRaw) r = 0;
             m_vjCtrlRaw[3] = 1;  // display off after reset
             m_vjCtrlSeen = 0;
+            m_objectFx.reset();
         } break;
         case 1: {
             CtrlClearFifo ctrl;
@@ -661,6 +672,9 @@ void PCSX::GPU::writeStatus(uint32_t value) {
         case 9:
             m_vram2MBGate = (value & 1) != 0;
             gotUnknown = !(g_emulator->m_vram2MB && supports2MBVRAM());
+            break;
+        case 10:  // Not a real command: the address of an object effects table, or 0.
+            m_objectFx.setTable(value);
             break;
         case 16: {
             CtrlQuery ctrl(value);
@@ -731,6 +745,9 @@ void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
 
     s_usedAddr[0] = s_usedAddr[1] = s_usedAddr[2] = 0xffffff;
 
+    uint8_t *ram = g_emulator->m_mem->m_wram;
+    m_objectFx.beginList(ram, g_emulator->getRamMask() + 1, hwAddr);
+
     do {
         uint32_t header;
         const uint32_t *feed;
@@ -776,7 +793,9 @@ void PCSX::GPU::chainedDMAWrite(const uint32_t *memory, uint32_t hwAddr) {
         }
         addr = nextAddr;
     } while (!(addr & 0x800000));  // contrary to some documentation, the end-of-linked-list marker is not actually
-}  // 0xFF'FFFF any pointer with bit 23 set will do.
+                                   // 0xFF'FFFF any pointer with bit 23 set will do.
+    m_objectFx.endList(ram);
+}
 
 void PCSX::GPU::Command::processWrite(Buffer &buf, Logged::Origin origin, uint32_t originValue, uint32_t length) {
     while (!buf.isEmpty()) {

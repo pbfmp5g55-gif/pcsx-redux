@@ -31,6 +31,7 @@
 #include <utility>
 
 #include "core/psxemulator.h"
+#include "core/object_fx.h"
 #include "core/psxmem.h"
 #include "support/eventbus.h"
 #include "support/file.h"
@@ -105,6 +106,7 @@ class GPU {
     virtual void setDither(int setting) = 0;
     void reset() {
         m_vram2MBGate = false;
+        m_objectFx.reset();
         resetBackend();
         m_dataRet = 0;
         m_readFifo->reset();
@@ -199,6 +201,10 @@ class GPU {
 
   private:
     bool m_vram2MBGate = false;
+    ObjectFx m_objectFx;  // GP1(0Ah)
+    // Whether to draw a primitive which just got decoded.
+    template <typename Primitive>
+    bool keepPrimitive(Primitive &prim, Logged::Origin origin, uint32_t originValue);
     uint32_t m_statusControl[256];
 
     class Buffer {

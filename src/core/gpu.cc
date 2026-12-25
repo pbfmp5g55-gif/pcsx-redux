@@ -21,6 +21,9 @@
 
 #include "core/gpu.h"
 
+#include <algorithm>
+#include <iterator>
+
 #include <magic_enum_all.hpp>
 
 #include "core/debug.h"
@@ -36,14 +39,67 @@
 #define GPUSTATUS_IDLE 0x04000000  // CMD ready
 #define GPUSTATUS_MODE 0x02000000  // Data request mode
 
+// Draws the primitive, unless something wants it gone.
 template <typename Primitive>
-bool PCSX::GPU::keepPrimitive(Primitive &prim, Logged::Origin origin, uint32_t originValue) {
-    if (origin == Logged::Origin::CHAIN_DMA && !m_objectFx.keep(originValue)) {
-        // A textured polygon also sets the texture page, which later primitives may rely on.
-        if constexpr (requires { prim.tpage.raw; prim.colors[0]; }) write0(&m_lastTPage);
-        return false;
+void PCSX::GPU::drawPrimitive(Primitive &prim, bool semi, Logged::Origin origin, uint32_t originValue) {
+    constexpr bool isPoly = requires { prim.colors[0]; prim.clutRows; };
+    constexpr bool isRect = requires { prim.w; };
+    constexpr bool isTextured = requires { prim.tpage.raw; };
+    bool flip = false;
+    if (origin == Logged::Origin::CHAIN_DMA && m_objectFx.active()) {
+        uint32_t look = 0;
+        if constexpr (isPoly && isTextured) {
+            look = prim.clutraw + 1;
+            for (unsigned i = 0; i < 3; i++) look = look * 0x01000193 + (prim.u[i] | prim.v[i] << 8);
+        }
+        if (!m_objectFx.keep(originValue, look)) {
+            // A textured polygon also sets the texture page, which later primitives may rely on.
+            if constexpr (isPoly && isTextured) write0(&m_lastTPage);
+            return;
+        }
+        if constexpr (isRect) {
+            prim.x += m_objectFx.shift(prim.y).x;
+        } else {
+            const size_t count = std::size(prim.x);
+            const auto shift = m_objectFx.shift(*std::min_element(std::begin(prim.y), std::end(prim.y)));
+            for (size_t i = 0; i < count; i++) prim.x[i] += shift.x;
+            if constexpr (isPoly && isTextured) {
+                // All of them by the same amount, and without wrapping around, or it would show the whole page.
+                const auto [low, high] = std::minmax_element(std::begin(prim.u), std::end(prim.u));
+                const int u = std::clamp(shift.u, -static_cast<int>(*low), 255 - static_cast<int>(*high));
+                for (size_t i = 0; i < count; i++) prim.u[i] += u;
+            }
+        }
+        if constexpr (!isTextured) {
+            const auto blend = m_lastTPage.blendFunction;
+            int sign = 0;
+            if (semi && blend != BlendFunction::HalfBackAndHalfFront) {
+                sign = blend == BlendFunction::FullBackSubFullFront ? -1 : 1;
+            }
+            if constexpr (isRect) {
+                flip = m_objectFx.recolor(&prim.color, 1, sign);
+                // There is no way to subtract a quarter.
+                if (flip && blend == BlendFunction::FullBackAndQuarterFront) {
+                    prim.color = (prim.color >> 2) & 0x3f3f3f;
+                }
+            } else {
+                flip = m_objectFx.recolor(std::data(prim.colors), std::size(prim.colors), sign);
+                if (flip && blend == BlendFunction::FullBackAndQuarterFront) {
+                    for (auto &color : prim.colors) color = (color >> 2) & 0x3f3f3f;
+                }
+            }
+        }
     }
-    return vj::onPrimitive(prim);
+    if (!vj::onPrimitive(prim)) return;
+    if (flip) {
+        const bool subtracts = m_lastTPage.blendFunction == BlendFunction::FullBackSubFullFront;
+        TPage opposite((m_lastTPage.raw & ~0x60u) | (subtracts ? 0x20 : 0x40));
+        write0(&opposite);
+        write0(&prim);
+        write0(&m_lastTPage);
+    } else {
+        write0(&prim);
+    }
 }
 
 namespace PCSX {
@@ -107,7 +163,7 @@ void GPU::Poly<shading, shape, textured, blend, modulation>::processWrite(Buffer
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     g_emulator->m_gpuLogger->addNode(*this, origin, origvalue, length);
-    if (m_gpu->keepPrimitive(*this, origin, origvalue)) m_gpu->write0(this);
+    m_gpu->drawPrimitive(*this, blend == Blend::Semi, origin, origvalue);
 }
 
 template <GPU::Shading shading, GPU::LineType lineType, GPU::Blend blend>
@@ -165,7 +221,7 @@ void GPU::Line<shading, lineType, blend>::processWrite(Buffer & buf, Logged::Ori
     m_gpu->m_defaultProcessor.setActive();
     if ((colors.size() >= 2) && ((colors.size() == x.size()))) {
         g_emulator->m_gpuLogger->addNode(*this, origin, origvalue, length);
-        if (m_gpu->keepPrimitive(*this, origin, origvalue)) m_gpu->write0(this);
+        m_gpu->drawPrimitive(*this, blend == Blend::Semi, origin, origvalue);
     } else {
         g_system->log(LogClass::GPU, "Got an invalid line command...\n");
     }
@@ -234,7 +290,7 @@ void GPU::Rect<size, textured, blend, modulation>::processWrite(Buffer & buf, Lo
     offset = m_gpu->m_lastOffset;
     m_gpu->m_defaultProcessor.setActive();
     g_emulator->m_gpuLogger->addNode(*this, origin, origvalue, length);
-    if (m_gpu->keepPrimitive(*this, origin, origvalue)) m_gpu->write0(this);
+    m_gpu->drawPrimitive(*this, blend == Blend::Semi, origin, origvalue);
 }
 // clang-format on
 

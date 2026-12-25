@@ -204,7 +204,7 @@ class GPU {
     ObjectFx m_objectFx;  // GP1(0Ah)
     // Whether to draw a primitive which just got decoded.
     template <typename Primitive>
-    bool keepPrimitive(Primitive &prim, Logged::Origin origin, uint32_t originValue);
+    void drawPrimitive(Primitive &prim, bool semi, Logged::Origin origin, uint32_t originValue);
     uint32_t m_statusControl[256];
 
     class Buffer {

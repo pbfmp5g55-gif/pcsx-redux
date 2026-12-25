@@ -108,3 +108,93 @@ TEST(ObjectFx, Table) {
     fx.setTable(HEAD + 1);
     EXPECT_TRUE(draw(fx) == 0);
 }
+
+// One rule for the target range, then the primitive at `address`.
+static void rule(ObjectFx &fx, uint32_t frame, uint8_t effect, uint8_t strength, uint8_t flags = 0, int x = 0, int u = 0) {
+    table(frame);
+    head().rule[5].effect = effect;
+    head().rule[5].flags = flags;
+    head().rule[5].param[0] = x;
+    head().rule[5].param[1] = u;
+    rows()[1].strength[2] = strength;
+    notify(fx);
+    fx.beginList(s_ram.data(), SIZE, LIST);
+}
+
+TEST(ObjectFx, PartialDisappear) {
+    ObjectFx fx;
+    uint32_t frame = 0;
+    std::vector<bool> previous(1000, false);
+    for (int strength : {1, 64, 128, 192, 255}) {
+        rule(fx, ++frame, ObjectFx::DISAPPEAR, strength);
+        std::vector<bool> gone;
+        int count = 0;
+        for (uint32_t look = 1; look <= 1000; look++) {
+            gone.push_back(!fx.keep(BASE + 100, look));
+            count += gone.back();
+            EXPECT_TRUE(!previous[look - 1] || gone.back());  // what is gone stays gone as the strength goes up
+        }
+        EXPECT_NEAR(count, 1000 * strength / 255, 50);
+        if (strength == 255) EXPECT_EQ(count, 1000);
+        rule(fx, ++frame, ObjectFx::DISAPPEAR, strength);
+        for (uint32_t look = 1; look <= 1000; look++) EXPECT_EQ(!fx.keep(BASE + 100, look), gone[look - 1]);
+        previous = gone;
+    }
+}
+
+TEST(ObjectFx, Glitch) {
+    ObjectFx fx;
+    int moved = 0, most = 0;
+    for (uint32_t look = 1; look <= 200; look++) {
+        int x[6];
+        for (uint32_t frame = 0; frame < 6; frame++) {
+            fx.reset();
+            rule(fx, 300 + frame, ObjectFx::GLITCH, 255, 0, 40, -8);
+            EXPECT_TRUE(fx.keep(BASE + 100, look));
+            const auto shift = fx.shift(look * 4 - 300);
+            x[frame] = shift.x;
+            most = std::max(most, std::abs(shift.x));
+            EXPECT_TRUE(std::abs(shift.x) <= 40 && std::abs(shift.u) <= 8);
+        }
+        EXPECT_TRUE(x[0] == x[1] && x[1] == x[2] && x[3] == x[4] && x[4] == x[5]);  // a shape stays for 3 frames
+        moved += x[0] != x[3];
+    }
+    EXPECT_TRUE(moved > 150 && most > 30);
+    EXPECT_TRUE(fx.keep(BASE + 50, 1) && fx.shift(0).x == 0);  // another range
+    fx.reset();
+    rule(fx, 1, ObjectFx::GLITCH, 255, 0, 0x7fffffff, 0x80000000);
+    for (int y = -5000; y < 5000; y++) {
+        EXPECT_TRUE(fx.keep(BASE + 100, 1));
+        EXPECT_TRUE(std::abs(fx.shift(y).x) <= 256 && std::abs(fx.shift(y).u) <= 256);
+    }
+    fx.endList(s_ram.data());
+    EXPECT_TRUE(fx.shift(0).x == 0);
+}
+
+TEST(ObjectFx, Recolor) {
+    ObjectFx fx;
+    uint32_t frame = 0;
+    auto recolor = [&](uint8_t strength, uint8_t flags, uint32_t color, int sign = 0) {
+        rule(fx, ++frame, ObjectFx::COLOR, strength, flags);
+        EXPECT_TRUE(fx.keep(BASE + 100));
+        uint32_t colors[3] = {color, 0, color};
+        const bool flip = fx.recolor(colors, 3, sign);
+        EXPECT_EQ(colors[0], colors[2]);
+        return std::pair(colors[0], flip);
+    };
+    EXPECT_EQ(recolor(255, ObjectFx::INVERT, 0x3010ff), std::pair(0xcfef00u, false));
+    EXPECT_EQ(recolor(255, ObjectFx::GBR, 0x332211), std::pair(0x113322u, false));  // 0xBBGGRR
+    EXPECT_EQ(recolor(255, ObjectFx::BRG, 0x332211), std::pair(0x221133u, false));
+    EXPECT_EQ(recolor(255, 77, 0x332211), std::pair(0x332211u, false));
+    EXPECT_EQ(recolor(0, ObjectFx::INVERT, 0x332211), std::pair(0x332211u, false));
+    EXPECT_EQ(recolor(255, ObjectFx::GBR, 0x332211, 1), std::pair(0x113322u, false));
+    // Lights: inverting what is behind and the light gives the opposite of the whole, at any strength.
+    for (int s = 1; s < 256; s++) {
+        const auto [light, flip] = recolor(s, ObjectFx::INVERT, 0x404040, 1);
+        const int behind = recolor(s, ObjectFx::INVERT, 0x646464).first & 255, whole = 0x64 + 0x40;
+        EXPECT_NEAR(behind + (flip ? -1 : 1) * int(light & 255), (whole * (255 - s) + (255 - whole) * s) / 255, 2);
+    }
+    EXPECT_TRUE(fx.keep(BASE + 50));
+    uint32_t color = 0x332211;
+    EXPECT_TRUE(!fx.recolor(&color, 1) && color == 0x332211);  // another range
+}

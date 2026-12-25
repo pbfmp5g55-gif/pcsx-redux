@@ -1,12 +1,8 @@
-// Host test of src/core/object_fx.h: g++ -std=c++20 -fsanitize=address,undefined -Isrc tests/objectfx/objectfx.cc
 #include "core/object_fx.h"
 
-#include <cstdio>
+#include "gtest/gtest.h"
 
 using PCSX::ObjectFx;
-static int s_bad = 0;
-#define CHECK(x) \
-    if (!(x)) { s_bad++; std::printf("FAIL line %d: %s\n", __LINE__, #x); }
 
 static constexpr uint32_t SIZE = 0x800000, HEAD = 0x1000, ROWS = 0x2000, LIST = 0x3ffc, BASE = 0x10000;
 static std::vector<uint8_t> s_ram(SIZE);
@@ -43,45 +39,45 @@ static int draw(ObjectFx &fx, uint32_t list = LIST) {
     return dropped;
 }
 
-int main() {
+TEST(ObjectFx, Table) {
     ObjectFx fx;
-    CHECK(draw(fx) == 0);
+    EXPECT_TRUE(draw(fx) == 0);
     table(1);
-    CHECK(draw(fx) == 0);  // not told about it
+    EXPECT_TRUE(draw(fx) == 0);  // not told about it
     notify(fx);
-    CHECK(draw(fx) == 10);
-    CHECK(head().replyFrame == 1 && head().replyDropped == 10 && head().replyKept == 20 && head().replyOutside == 2);
-    CHECK(draw(fx) == 0);  // good for one list only
+    EXPECT_TRUE(draw(fx) == 10);
+    EXPECT_TRUE(head().replyFrame == 1 && head().replyDropped == 10 && head().replyKept == 20 && head().replyOutside == 2);
+    EXPECT_TRUE(draw(fx) == 0);  // good for one list only
     notify(fx);
-    CHECK(draw(fx) == 0);  // the same frame again
+    EXPECT_TRUE(draw(fx) == 0);  // the same frame again
     table(2);
     notify(fx);
-    CHECK(draw(fx, 0x5000) == 0);  // another list goes first
-    CHECK(head().replyFrame == 0);
-    CHECK(draw(fx) == 10);
+    EXPECT_TRUE(draw(fx, 0x5000) == 0);  // another list goes first
+    EXPECT_TRUE(head().replyFrame == 0);
+    EXPECT_TRUE(draw(fx) == 10);
     table(3);
     notify(fx);
     fx.setTable(0x0a000000);  // told to stop
-    CHECK(draw(fx) == 0);
+    EXPECT_TRUE(draw(fx) == 0);
     table(4);
     notify(fx);
     fx.reset();  // a save state got loaded
-    CHECK(draw(fx) == 0);
+    EXPECT_TRUE(draw(fx) == 0);
     table(1);  // the frame goes back with the save state
     notify(fx);
-    CHECK(draw(fx) == 10);
+    EXPECT_TRUE(draw(fx) == 10);
     table(5, false);  // strength of 0
     notify(fx);
-    CHECK(draw(fx) == 0 && head().replyFrame == 5 && head().replyKept == 30);
+    EXPECT_TRUE(draw(fx) == 0 && head().replyFrame == 5 && head().replyKept == 30);
 
     // The edges of a range.
     table(6);
     notify(fx);
     fx.beginList(s_ram.data(), SIZE, LIST);
-    CHECK(fx.keep(BASE + 99) && !fx.keep(BASE + 100) && !fx.keep(BASE + 199) && fx.keep(BASE + 200));
-    CHECK(!fx.keep(0x80000000 | (BASE + 100)));
+    EXPECT_TRUE(fx.keep(BASE + 99) && !fx.keep(BASE + 100) && !fx.keep(BASE + 199) && fx.keep(BASE + 200));
+    EXPECT_TRUE(!fx.keep(0x80000000 | (BASE + 100)));
     fx.endList(s_ram.data());
-    CHECK(fx.keep(BASE + 100));
+    EXPECT_TRUE(fx.keep(BASE + 100));
 
     // Broken tables: nothing is dropped, nothing out of the RAM is read.
     uint32_t frame = 10;
@@ -94,23 +90,21 @@ int main() {
         notify(fx);
         return n == 0 && draw(fx) == 10;  // and the next good one works
     };
-    CHECK(!broken([] {}));
-    CHECK(broken([] { head().magic++; }));
-    CHECK(broken([] { head().version = 2; }));
-    CHECK(broken([] { head().headBytes -= 4; }));
-    CHECK(broken([] { head().count = 0; }));
-    CHECK(broken([] { head().count = 4; }));  // the last word is not at its place
-    CHECK(broken([] { head().count = 0xffffffff; }));
-    CHECK(broken([] { head().rows = SIZE - 8; }));
-    CHECK(broken([] { head().rows += 2; }));
-    CHECK(broken([] { head().frame++; }));
-    CHECK(broken([] { rows()[2].start = rows()[1].start; }));
-    CHECK(broken([] { rows()[2].start = BASE + 301; }));
-    CHECK(broken([] { rows()[0].start = BASE + 150; }));
+    EXPECT_TRUE(!broken([] {}));
+    EXPECT_TRUE(broken([] { head().magic++; }));
+    EXPECT_TRUE(broken([] { head().version = 2; }));
+    EXPECT_TRUE(broken([] { head().headBytes -= 4; }));
+    EXPECT_TRUE(broken([] { head().count = 0; }));
+    EXPECT_TRUE(broken([] { head().count = 4; }));  // the last word is not at its place
+    EXPECT_TRUE(broken([] { head().count = 0xffffffff; }));
+    EXPECT_TRUE(broken([] { head().rows = SIZE - 8; }));
+    EXPECT_TRUE(broken([] { head().rows += 2; }));
+    EXPECT_TRUE(broken([] { head().frame++; }));
+    EXPECT_TRUE(broken([] { rows()[2].start = rows()[1].start; }));
+    EXPECT_TRUE(broken([] { rows()[2].start = BASE + 301; }));
+    EXPECT_TRUE(broken([] { rows()[0].start = BASE + 150; }));
     fx.setTable(SIZE - 4);
-    CHECK(draw(fx) == 0);
+    EXPECT_TRUE(draw(fx) == 0);
     fx.setTable(HEAD + 1);
-    CHECK(draw(fx) == 0);
-    std::printf(s_bad ? "%d FAILED\n" : "PASS\n", s_bad);
-    return s_bad != 0;
+    EXPECT_TRUE(draw(fx) == 0);
 }

@@ -39,6 +39,33 @@
 #define GPUSTATUS_IDLE 0x04000000  // CMD ready
 #define GPUSTATUS_MODE 0x02000000  // Data request mode
 
+template <typename Primitive>
+void PCSX::GPU::drawWithPixelFx(Primitive &prim, bool semi, const ObjectFx::Pixels &fx) {
+    bool begun = false;
+    if (fx.any()) {
+        if constexpr (requires { prim.w; }) {
+            const int w = prim.w, h = prim.h, x[4] = {prim.x, prim.x + w, prim.x + w, prim.x};
+            const int y[4] = {prim.y, prim.y, prim.y + h, prim.y + h};
+            begun = beginFx(x, y, 4, fx, false, semi, requires { prim.tpage.raw; });
+        } else if constexpr (requires { prim.clutRows; }) {
+            int x[4], y[4];
+            const size_t count = std::size(prim.x);
+            for (size_t i = 0; i < count; i++) {
+                const size_t to = i < 2 || count == 3 ? i : 5 - i;  // the last two of a quad are the other way around
+                x[to] = prim.x[i];
+                y[to] = prim.y[i];
+            }
+            begun = beginFx(x, y, count, fx, false, semi, requires { prim.tpage.raw; });
+        } else {
+            begun = beginFx(std::data(prim.x), std::data(prim.y), std::size(prim.x), fx, true, semi, false);
+        }
+    }
+    write0(&prim);
+    if (!begun) return;
+    while (repeatFx()) write0(&prim);
+    endFx();
+}
+
 // Draws the primitive, unless something wants it gone.
 template <typename Primitive>
 void PCSX::GPU::drawPrimitive(Primitive &prim, bool semi, Logged::Origin origin, uint32_t originValue) {
@@ -46,13 +73,27 @@ void PCSX::GPU::drawPrimitive(Primitive &prim, bool semi, Logged::Origin origin,
     constexpr bool isRect = requires { prim.w; };
     constexpr bool isTextured = requires { prim.tpage.raw; };
     bool flip = false;
+    ObjectFx::Pixels pixels;
     if (origin == Logged::Origin::CHAIN_DMA && m_objectFx.active()) {
         uint32_t look = 0;
         if constexpr (isPoly && isTextured) {
             look = prim.clutraw + 1;
             for (unsigned i = 0; i < 3; i++) look = look * 0x01000193 + (prim.u[i] | prim.v[i] << 8);
         }
-        if (!m_objectFx.keep(originValue, look)) {
+        bool keep = m_objectFx.keep(originValue, look);
+        if (keep) {
+            ObjectFx::Area area;
+            area.x0 = static_cast<int>(m_drawingStartRaw & 1023) - m_lastOffset.x;
+            area.y0 = static_cast<int>((m_drawingStartRaw >> 10) & 511) - m_lastOffset.y;
+            area.x1 = static_cast<int>(m_drawingEndRaw & 1023) - m_lastOffset.x;
+            area.y1 = static_cast<int>((m_drawingEndRaw >> 10) & 511) - m_lastOffset.y;
+            if constexpr (isRect) {
+                keep = m_objectFx.move(&prim.x, &prim.y, 1, area);
+            } else {
+                keep = m_objectFx.move(std::data(prim.x), std::data(prim.y), std::size(prim.x), area);
+            }
+        }
+        if (!keep) {
             // A textured polygon also sets the texture page, which later primitives may rely on.
             if constexpr (isPoly && isTextured) write0(&m_lastTPage);
             return;
@@ -89,16 +130,17 @@ void PCSX::GPU::drawPrimitive(Primitive &prim, bool semi, Logged::Origin origin,
                 }
             }
         }
+        pixels = m_objectFx.pixels(isTextured);
     }
     if (!vj::onPrimitive(prim)) return;
     if (flip) {
         const bool subtracts = m_lastTPage.blendFunction == BlendFunction::FullBackSubFullFront;
         TPage opposite((m_lastTPage.raw & ~0x60u) | (subtracts ? 0x20 : 0x40));
         write0(&opposite);
-        write0(&prim);
+        drawWithPixelFx(prim, semi, pixels);
         write0(&m_lastTPage);
     } else {
-        write0(&prim);
+        drawWithPixelFx(prim, semi, pixels);
     }
 }
 

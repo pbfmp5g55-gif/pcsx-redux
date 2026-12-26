@@ -57,6 +57,11 @@ class impl final : public GPU, public SoftRenderer {
 
     void restoreStatus(uint32_t status) override;
 
+    bool beginFx(const int *x, const int *y, size_t corners, const ObjectFx::Pixels &fx, bool line, bool semi,
+                 bool textured) override;
+    bool repeatFx() override;
+    void endFx() override;
+
     void updateDisplay(bool fromGui);
     void initDisplay();
     void doBufferSwap(bool fromGui);

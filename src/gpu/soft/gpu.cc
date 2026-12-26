@@ -277,6 +277,81 @@ void PCSX::SoftGPU::impl::debug() {
     ImGui::End();
 }
 
+bool PCSX::SoftGPU::impl::beginFx(const int *x, const int *y, size_t corners, const ObjectFx::Pixels &fx, bool line,
+                                  bool semi, bool textured) {
+    const auto [left, right] = std::minmax_element(x, x + corners);
+    const auto [top, bottom] = std::minmax_element(y, y + corners);
+    const int moreX = std::abs(fx.splitX) + 1, moreY = std::abs(fx.splitY) + 1;
+    const int offsetX = m_softDisplay.DrawOffset.x, offsetY = m_softDisplay.DrawOffset.y;
+    const int x0 = std::max({*left + offsetX - moreX, m_drawX, 0});
+    const int y0 = std::max({*top + offsetY - moreY, m_drawY, 0});
+    const int x1 = std::min({*right + offsetX + moreX, m_drawW, GPU_WIDTH - 1});
+    const int y1 = std::min({*bottom + offsetY + moreY, m_drawH, GPU_HEIGHT - 1});
+    if (x0 > x1 || y0 > y1) return false;
+    auto &p = m_fx.pixels;
+    p.resize(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    for (int row = 0; row < p.h; row++) {
+        uint16_t *from = m_vram16 + (y0 + row) * GPU_WIDTH + x0, *to = p.behind.data() + row * p.w;
+        for (int i = 0; i < p.w; i++) {
+            to[i] = from[i];
+            from[i] &= 0x7fff;
+        }
+    }
+    m_fx.prim.corners = line ? 0 : corners;
+    for (size_t i = 0; i < m_fx.prim.corners; i++) {
+        m_fx.x[i] = x[i] + offsetX;
+        m_fx.y[i] = y[i] + offsetY;
+    }
+    m_fx.prim.x = m_fx.x;
+    m_fx.prim.y = m_fx.y;
+    m_fx.prim.semi = semi;
+    m_fx.prim.textured = textured;
+    m_fx.prim.checkMask = m_checkMask;
+    m_fx.prim.setMask = m_setMask16;
+    m_fx.what = fx;
+    m_fx.setMask32 = m_setMask32;
+    m_fx.repeated = false;
+    m_fx.on = true;
+    m_checkMask = false;
+    m_setMask16 = ObjectFxPixels::c_touched;
+    m_setMask32 = ObjectFxPixels::c_touched * 0x10001u;
+    return true;
+}
+
+// The mark hides the bit of the texture which says whether to blend it. Draw it again without marks to see that one.
+bool PCSX::SoftGPU::impl::repeatFx() {
+    auto &p = m_fx.pixels;
+    if (m_fx.repeated) return false;
+    m_fx.repeated = true;
+    const bool again = m_fx.prim.semi && m_fx.prim.textured;
+    for (int row = 0; row < p.h; row++) {
+        uint16_t *from = m_vram16 + (p.y0 + row) * GPU_WIDTH + p.x0, *to = p.front.data() + row * p.w;
+        for (int i = 0; i < p.w; i++) {
+            to[i] = from[i];
+            from[i] &= 0x7fff;
+        }
+    }
+    m_setMask16 = 0;
+    m_setMask32 = 0;
+    return again;
+}
+
+void PCSX::SoftGPU::impl::endFx() {
+    auto &p = m_fx.pixels;
+    uint16_t *picture = m_vram16 + p.y0 * GPU_WIDTH + p.x0;
+    if (m_fx.prim.semi && m_fx.prim.textured) {
+        for (int row = 0; row < p.h; row++) {
+            for (int i = 0; i < p.w; i++) p.blends[row * p.w + i] = picture[row * GPU_WIDTH + i] >> 15;
+        }
+    }
+    m_fx.on = false;
+    m_checkMask = m_fx.prim.checkMask;
+    m_setMask16 = m_fx.prim.setMask;
+    m_setMask32 = m_fx.setMask32;
+    m_fx.prim.blend = static_cast<ObjectFxPixels::Blend>(m_globalTextABR);
+    p.compose(m_fx.what, m_fx.prim, picture, GPU_WIDTH);
+}
+
 static constexpr inline uint16_t BGR24to16(uint32_t BGR) {
     return (uint16_t)(((BGR >> 3) & 0x1f) | ((BGR & 0xf80000) >> 9) | ((BGR & 0xf800) >> 6));
 }
@@ -325,7 +400,7 @@ void PCSX::SoftGPU::impl::polyExec(Poly<shading, shape, textured, blend, modulat
         applyOffset3();
     }
 
-    m_drawSemiTrans = blend == Blend::Semi;
+    m_drawSemiTrans = blend == Blend::Semi && !m_fx.on;
 
     if constexpr (modulation == Modulation::On) {
         m_m1 = (prim->colors[0] >> 0) & 0xff;
@@ -467,7 +542,7 @@ template <PCSX::GPU::Shading shading, PCSX::GPU::LineType lineType, PCSX::GPU::B
 void PCSX::SoftGPU::impl::lineExec(Line<shading, lineType, blend> *prim) {
     auto count = prim->colors.size();
 
-    m_drawSemiTrans = blend == Blend::Semi;
+    m_drawSemiTrans = blend == Blend::Semi && !m_fx.on;
 
     for (unsigned i = 1; i < count; i++) {
         auto x0 = prim->x[i - 1];
@@ -511,7 +586,7 @@ void PCSX::SoftGPU::impl::rectExec(Rect<size, textured, blend, modulation> *prim
         w = h = 16;
     }
 
-    m_drawSemiTrans = blend == Blend::Semi;
+    m_drawSemiTrans = blend == Blend::Semi && !m_fx.on;
 
     if constexpr (modulation == Modulation::On) {
         m_m1 = (prim->color >> 0) & 0xff;

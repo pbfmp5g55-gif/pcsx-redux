@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include "core/gpu.h"
+#include "core/object_fx_pixels.h"
 
 namespace PCSX {
 
@@ -97,6 +98,17 @@ struct SoftRenderer {
     static constexpr int GPU_WIDTH = 1024;
     static constexpr int GPU_HEIGHT = 512;
     static constexpr int GPU_HEIGHT_MASK = 511;
+
+    // While a primitive gets drawn for the object effects, it is drawn opaque, and marks what it touches.
+    struct {
+        bool on = false;
+        bool repeated = false;
+        ObjectFxPixels pixels;
+        ObjectFxPixels::Primitive prim;
+        ObjectFx::Pixels what;
+        int x[4], y[4];
+        uint32_t setMask32;
+    } m_fx;
 
     bool m_drawSemiTrans = false;
     int16_t m_m1 = 255, m_m2 = 255, m_m3 = 255;

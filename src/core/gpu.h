@@ -205,6 +205,17 @@ class GPU {
     // Whether to draw a primitive which just got decoded.
     template <typename Primitive>
     void drawPrimitive(Primitive &prim, bool semi, Logged::Origin origin, uint32_t originValue);
+    template <typename Primitive>
+    void drawWithPixelFx(Primitive &prim, bool semi, const ObjectFx::Pixels &fx);
+    // For the effects which change the picture of a primitive. The corners go around it. If beginFx returns true, the
+    // primitive must be drawn once, then for each time repeatFx returns true, and then comes endFx. Otherwise, the
+    // renderer does not have these effects, or the primitive is out of sight.
+    virtual bool beginFx(const int *x, const int *y, size_t corners, const ObjectFx::Pixels &fx, bool line, bool semi,
+                         bool textured) {
+        return false;
+    }
+    virtual bool repeatFx() { return false; }
+    virtual void endFx() {}
     uint32_t m_statusControl[256];
 
     class Buffer {

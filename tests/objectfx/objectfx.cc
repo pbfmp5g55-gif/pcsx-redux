@@ -245,7 +245,7 @@ TEST(ObjectFx, Warp) {
     for (int i = 0; i < 300; i++) {
         rule(fx, ++frame, ObjectFx::WARP, 255, i % 3, 64, 100);
         EXPECT_TRUE(fx.keep(BASE + 100));
-        int x[4] = {-700 + i, 323 + i, -700 + i, 323 + i}, y[4] = {-200, -200, 311, 311};
+        int x[4] = {-850 + i, 173 + i, -850 + i, 173 + i}, y[4] = {-200, -200, 311, 311};
         EXPECT_TRUE(fx.move(x, y, 4, AREA));
         EXPECT_TRUE(*std::max_element(x, x + 4) - *std::min_element(x, x + 4) <= 1023);
         EXPECT_TRUE(*std::max_element(y, y + 4) - *std::min_element(y, y + 4) <= 511);
@@ -339,6 +339,7 @@ struct Canvas {
     ObjectFxPixels::Primitive prim;
     uint16_t picture[H][W];
     static bool in(int x, int y) { return x >= 4 && x < 12 && y >= 3 && y < 9; }
+    int protectedFrom = W;  // what is right of it has its mask bit set
     void draw(uint16_t was, uint16_t color, uint8_t blend = 0) {
         static const int x[4] = {4, 12, 12, 4}, y[4] = {3, 3, 9, 9};
         prim.x = x;
@@ -346,7 +347,7 @@ struct Canvas {
         prim.corners = 4;
         work.resize(0, 0, W, H);
         for (int i = 0; i < W * H; i++) {
-            work.behind[i] = was;
+            work.behind[i] = was | (i % W >= protectedFrom ? 0x8000 : 0);
             work.front[i] = in(i % W, i / W) ? color | 0x8000 : was & 0x7fff;
             work.blends[i] = in(i % W, i / W) ? blend : 0;
         }
@@ -439,6 +440,10 @@ TEST(ObjectFxPixels, Split) {
     c.prim.checkMask = true;
     c.draw(rgb(1, 2, 3) | 0x8000, rgb(10, 20, 30));
     EXPECT_EQ(c.picture[5][6], rgb(1, 2, 3) | 0x8000);
+    c.protectedFrom = 8;
+    c.draw(rgb(1, 2, 3), rgb(10, 20, 30));
+    EXPECT_TRUE(c.picture[5][8] == (rgb(1, 2, 3) | 0x8000) && c.picture[5][7] == rgb(10, 20, 3));
+    c.protectedFrom = c.W;
     c.prim.setMask = 0x8000;
     c.draw(rgb(1, 2, 3), rgb(10, 20, 30));
     EXPECT_TRUE(c.picture[5][6] == (rgb(10, 20, 30) | 0x8000) && c.picture[0][0] == rgb(1, 2, 3));
